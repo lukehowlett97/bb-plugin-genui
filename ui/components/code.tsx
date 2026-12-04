@@ -82,6 +82,16 @@ function CopyButton({ code }: { code: string }) {
   );
 }
 
+/** Toggles soft-wrapping long lines in a code body. */
+function WrapButton({ wrap, onToggle }: { wrap: boolean; onToggle: () => void }) {
+  const label = wrap ? "Don't wrap lines" : "Wrap lines";
+  return (
+    <button type="button" title={label} aria-label={label} aria-pressed={wrap} onClick={onToggle} className={`${ICON_BUTTON}${wrap ? " bg-background text-foreground" : ""}`}>
+      <Icon name="TextWrap" className="size-3.5" />
+    </button>
+  );
+}
+
 /**
  * The path BB's viewer gets for `content`. The viewer caches what it renders
  * by path, so two blocks with one path but different content (two bash
@@ -125,12 +135,12 @@ function useTimesHidden(element: RefObject<HTMLElement | null>): number {
  * it is shown), so the box comes back drawn and at its height.
  * @pierre/diffs 1.3.0 fixed it; this can go once BB ships that.
  */
-export function SourceView({ content, path }: { content: string; path: string }) {
+export function SourceView({ content, path, wrap = false }: { content: string; path: string; wrap?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const hidden = useTimesHidden(box);
   return (
     <div ref={box}>
-      <HostSourceCode key={hidden} content={content} path={path} overflow="scroll" />
+      <HostSourceCode key={`${hidden}:${wrap ? "wrap" : "scroll"}`} content={content} path={path} overflow={wrap ? "wrap" : "scroll"} />
     </div>
   );
 }
@@ -139,9 +149,20 @@ export function Code({ props }: { props: Props }) {
   const code = text(props.code);
   const language = optionalText(props.language)?.trim().toLowerCase() || null;
   const extension = language === null ? "txt" : (EXTENSIONS[language] ?? language.replace(/[^a-z0-9]/g, "")) || "txt";
+  const [wrap, setWrap] = useState(false);
   return (
-    <CodeFrame caption={<span className="truncate">{language ?? "code"}</span>} actions={<CopyButton code={code} />} lines={code.split("\n").length}>
-      <SourceView content={code} path={viewerPath(`snippet.${extension}`, code)} />
+    <CodeFrame
+      caption={<span className="truncate">{language ?? "code"}</span>}
+      actions={
+        <span className="flex shrink-0 items-center gap-0.5">
+          <WrapButton wrap={wrap} onToggle={() => setWrap((value) => !value)} />
+          <CopyButton code={code} />
+        </span>
+      }
+      // Wrapped lines make the height depend on the width, not the line count: nothing to hold or learn.
+      lines={wrap ? null : code.split("\n").length}
+    >
+      <SourceView content={code} path={viewerPath(`snippet.${extension}`, code)} wrap={wrap} />
     </CodeFrame>
   );
 }
@@ -159,6 +180,7 @@ export function Snippet({ props }: { props: Props }) {
   const to = finiteNumber(props.to);
   const code = typeof props.code === "string" ? props.code : null;
   const error = optionalText(props.error);
+  const [wrap, setWrap] = useState(false);
   let range: string | null;
   if (code !== null && error === null) {
     // What is shown, after clamping to the file and the line cap.
@@ -185,11 +207,11 @@ export function Snippet({ props }: { props: Props }) {
       </div>
     );
   } else {
-    body = <SourceView content={code} path={viewerPath(path, code)} />;
+    body = <SourceView content={code} path={viewerPath(path, code)} wrap={wrap} />;
   }
 
   // The viewer draws one line per newline-separated part; while the file loads, the range asked for is the best guess.
-  const lines = error !== null ? null : code !== null ? code.split("\n").length : to !== null && to >= from ? to - from + 1 : null;
+  const lines = error !== null || wrap ? null : code !== null ? code.split("\n").length : to !== null && to >= from ? to - from + 1 : null;
   return (
     <CodeFrame
       lines={lines}
@@ -216,6 +238,7 @@ export function Snippet({ props }: { props: Props }) {
               <Icon name="FileText" className="size-3.5" />
             </button>
           )}
+          {code === null || error !== null ? null : <WrapButton wrap={wrap} onToggle={() => setWrap((value) => !value)} />}
           {code === null || error !== null ? null : <CopyButton code={code} />}
         </span>
       }
@@ -241,6 +264,7 @@ export function Diff({ props }: { props: Props }) {
   const lines = patch.split("\n");
   const added = lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length;
   const removed = lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length;
+  const [wrap, setWrap] = useState(false);
   return (
     <CodeFrame
       caption={
@@ -250,10 +274,10 @@ export function Diff({ props }: { props: Props }) {
           <span className="shrink-0 tabular-nums text-destructive">−{removed}</span>
         </>
       }
-      actions={null}
+      actions={<WrapButton wrap={wrap} onToggle={() => setWrap((value) => !value)} />}
     >
       {/* Without a header the host completes the patch from `path`. */}
-      <HostDiff patch={patch} path={path ?? "file"} overflow="scroll" />
+      <HostDiff key={wrap ? "wrap" : "scroll"} patch={patch} path={path ?? "file"} overflow={wrap ? "wrap" : "scroll"} />
     </CodeFrame>
   );
 }
